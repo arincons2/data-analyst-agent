@@ -15,8 +15,8 @@ langchain-openai = "~0.2.0"
 python-dotenv = "^1.0.0"
 # Point these two paths at your own Week 3 and Week 4 projects,
 # using whatever folder names you gave them. Then run `poetry lock`.
-data-cleaning-agent = { path = "../data-cleaning-agent-start", develop = true }
-eda-workflow = { path = "../eda-workflow-start", develop = true }
+data-cleaning-agent = { path = "C:/Users/LENOVO/Documents/DATA_Course_IA_AVourakis/Week3/data-cleaning-agent-start", develop = true }
+eda-workflow = { path = "C:/Users/LENOVO/Documents/DATA_Course_IA_AVourakis/Week4/eda-workflow-start", develop = true }
 
 [build-system]
 requires = ["poetry-core"]

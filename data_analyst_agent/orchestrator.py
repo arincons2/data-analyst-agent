@@ -5,7 +5,6 @@ from typing import Optional, TypedDict
 
 import pandas as pd
 from langgraph.graph import END, StateGraph
-
 from data_cleaning_agent import make_lightweight_data_cleaning_agent
 from eda_workflow.eda_workflow import make_eda_baseline_workflow
 
@@ -126,6 +125,8 @@ def make_data_analyst_agent(model, checkpointer: Optional[object] = None):
         cleaning_response: dict
         eda_response: dict
 
+
+
     def pii_check_node(state: OrchestrationState) -> dict:
         """Flag columns that look like PII before any LLM call."""
         logger.info("Running PII guardrail")
@@ -164,17 +165,85 @@ def make_data_analyst_agent(model, checkpointer: Optional[object] = None):
         """Invoke the EDA sub-graph on the cleaned data."""
         logger.info("Running EDA graph")
 
+        # Map cleaned data into the EDA sub-graph's expected inputs.
+        eda_response = eda_graph.invoke(
+            {
+                "dataframe": state.get("data_cleaned", {}),
+                "results": {},
+                "observations": {},
+                "current_step": "",
+                "summary": "",
+                "recommendations": [],
+            }
+        )
+
+        return {
+            "eda_response": eda_response,
+        }
+
         # TODO: Invoke eda_graph with the cleaned data and return the response.
-        raise NotImplementedError("Implement run_eda_node")
+        #raise NotImplementedError("Implement run_eda_node")
 
     def route_after_cleaning(state: OrchestrationState) -> str:
         """Route to EDA if cleaning succeeded, otherwise end."""
-        # TODO: Return "run_eda" or "end" based on the cleaning result.
-        raise NotImplementedError("Implement route_after_cleaning")
+        cleaning_response = state.get("cleaning_response")
 
+        # Missing, None, empty or malformed response -> cannot confirm success.
+        if not isinstance(cleaning_response, dict) or not cleaning_response:
+            logger.warning("Cleaning produced no usable response; ending.")
+            return "end"
+
+        # The cleaning agent reports execution failures (after exhausting retries) here.
+        if cleaning_response.get("data_cleaner_error"):
+            logger.warning(
+                "Cleaning failed: %s", cleaning_response["data_cleaner_error"]
+            )
+            return "end"
+
+        # Success also requires actual cleaned data for the EDA step.
+        data_cleaned = cleaning_response.get("data_cleaned")
+        if not isinstance(data_cleaned, dict) or not data_cleaned:
+            logger.warning("Cleaning returned no cleaned data; ending.")
+            return "end"
+
+        return "run_eda"
+
+    # ---------------------------
+    # Build Graph
+    # ---------------------------
     # TODO: Assemble the graph — add nodes, set entry point, and wire edges.
+
     workflow = StateGraph(OrchestrationState)
 
-    raise NotImplementedError("Assemble the graph")
+   #Add nodes
+    workflow.add_node("pii_check", pii_check_node)
+    workflow.add_node("clean_data", clean_data_node)
+    workflow.add_node("run_eda", run_eda_node)
+
+    # Set entry point
+    workflow.set_entry_point("pii_check")
+    
+    #Add edges
+    #workflow.add_edge(START, "pii_check_node")
+    workflow.add_conditional_edges(
+        "pii_check",
+        route_after_pii_check,
+        {
+            "clean_data": "clean_data",
+            "end": END,
+        },
+    )
+    workflow.add_conditional_edges(
+        "clean_data",
+        route_after_cleaning,
+        {
+            "run_eda": "run_eda",
+            "end": END,
+        },
+    )
+    workflow.add_edge("run_eda", END)
+
+
+#    raise NotImplementedError("Assemble the graph")
 
     return workflow.compile(checkpointer=checkpointer, name=AGENT_NAME)
